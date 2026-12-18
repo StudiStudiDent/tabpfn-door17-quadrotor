@@ -7,6 +7,7 @@ results/metrics.json
 results/roc_curves.npz
 results/demo_trajectory.npz
 results/demo_trajectory.png
+results/demo_closedloop.npz
 *.json
 !requirements.txt
 api_keys.local

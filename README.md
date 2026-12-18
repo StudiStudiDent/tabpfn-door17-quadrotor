@@ -79,13 +79,20 @@ XGBoost needed manual `scale_pos_weight` tuning to handle the class imbalance. T
 
 ## Demo
 
-A single fault simulation runs to completion. TabPFN, trained on all 4,695 windows, computes crash probability at each 300 ms window in batch. The first time P(crash) > 0.70 is the simulated intervention point.
+The demo runs two simulations with a partial rotor fault (70% capacity) to show the physical effect of the intervention:
 
-The probability stays low through t = 3.9 s, then crosses the 0.70 threshold at t = 4.20 s — 200 ms after fault onset. With a 50 Hz simulation and windows extracted every 15 steps (300 ms), t = 4.20 s is the first post-fault window.
+**Sim A (no intervention):** the drone tracks the Lissajous trajectory with one degraded rotor. Aggressive lateral manoeuvres compound the torque imbalance. TabPFN probability crosses 0.70 at t = 5.40 s (1.4 s after fault onset). The drone crashes at t = 10.06 s.
+
+**Sim B (counterfactual):** the same fault, but TabPFN fires at t = 5.40 s and switches the flight controller to an emergency hover setpoint. With only vertical thrust demanded, SE3Control can compensate for the asymmetric rotor. The drone descends slowly and survives until t = 15.38 s — a **5.3-second gain**.
+
+`results/animation_comparison.gif` shows both trajectories side by side with altitude profiles.
+
+A single-fault trace with the probability curve over time is in `results/fig_demo.png`.
+
+> **Training vs. demo fault:** training data uses complete rotor failure (0 % capacity). The demo uses 70 % degradation so that SE3Control can compensate during hover — illustrating the scenario where early detection actually changes the outcome. TabPFN, trained only on full-failure data, still detects the 70 % degradation within 1.4 s.
 
 ![Demo figure](results/fig_demo.png)
-
-`results/animation.gif` shows the top-down trajectory with the real-time probability bar.
+![Comparison](results/animation_comparison.gif)
 
 ---
 
@@ -114,20 +121,16 @@ Only complete rotor loss was tested. Partial degradation or gradual bearing wear
 ## How to run
 
 ```bash
-# install
-python3.12 -m venv .venv && source .venv/bin/activate
-pip install rotorpy tabpfn xgboost scikit-learn matplotlib pandas
-
 # collect data (~3 min)
 python 01_collect_data.py
 
 # evaluate (~6 min, runs each model in a subprocess to avoid segfaults)
 python 02_train_evaluate.py
 
-# run demo
+# run demo — Sim A (crash) + Sim B (emergency hover), saves demo_closedloop.npz
 python 03_demo_loop.py
 
-# generate figures and GIF
+# generate figures and GIFs (animation.gif + animation_comparison.gif)
 python 04_plot.py
 ```
 
@@ -141,8 +144,8 @@ Requires Python 3.12. TabPFN v2 weights download automatically from HuggingFace 
 door-17-robotics/
 ├── 01_collect_data.py      # 160 simulations → telemetry_windows.csv
 ├── 02_train_evaluate.py    # 5-fold CV: TabPFN vs XGBoost vs SVM
-├── 03_demo_loop.py         # batch crash-probability demo with intervention
-├── 04_plot.py              # ROC/PR curves, demo figure, animation GIF
+├── 03_demo_loop.py         # Sim A (crash) + Sim B (counterfactual hover), saves demo_closedloop.npz
+├── 04_plot.py              # ROC/PR curves, demo figure, animation GIFs
 ├── data/
 │   └── telemetry_windows.csv
 └── results/
@@ -150,5 +153,6 @@ door-17-robotics/
     ├── fig_roc.png
     ├── fig_demo.png
     ├── fig_summary.png
-    └── animation.gif
+    ├── animation.gif
+    └── animation_comparison.gif
 ```

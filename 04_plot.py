@@ -271,10 +271,153 @@ def make_gif():
     plt.close()
 
 
+def make_comparison_gif():
+    """Side-by-side comparison: Sim A (crash) vs Sim B (emergency hover)."""
+    data = np.load('results/demo_closedloop.npz', allow_pickle=True)
+    times_a = data['times_a']
+    positions_a = data['positions_a']
+    probas = data['probas']
+    times_b = data['times_b']
+    positions_b = data['positions_b']
+    intervention_t = float(data['intervention_t'][0])
+    fault_t = float(data['fault_t'][0])
+
+    # Pad shorter trajectory to match length for synchronized animation
+    t_max = max(times_a[-1], times_b[-1])
+    step = 5  # subsample
+
+    t_sub_a = times_a[::step]
+    pos_sub_a = positions_a[::step]
+    prob_sub_a = probas[::step]
+
+    t_sub_b = times_b[::step]
+    pos_sub_b = positions_b[::step]
+
+    n_frames = max(len(t_sub_a), len(t_sub_b))
+    # Pad with last position
+    if len(t_sub_a) < n_frames:
+        pad = n_frames - len(t_sub_a)
+        t_sub_a = np.concatenate([t_sub_a, np.full(pad, t_sub_a[-1])])
+        pos_sub_a = np.concatenate([pos_sub_a, np.tile(pos_sub_a[-1], (pad, 1))])
+        prob_sub_a = np.concatenate([prob_sub_a, np.full(pad, prob_sub_a[-1])])
+    if len(t_sub_b) < n_frames:
+        pad = n_frames - len(t_sub_b)
+        t_sub_b = np.concatenate([t_sub_b, np.full(pad, t_sub_b[-1])])
+        pos_sub_b = np.concatenate([pos_sub_b, np.tile(pos_sub_b[-1], (pad, 1))])
+
+    fig, axes = plt.subplots(2, 2, figsize=(12, 8))
+    fig.patch.set_facecolor('#1a1a2e')
+    fig.suptitle('Without TabPFN                      |                      With TabPFN Intervention',
+                 color='white', fontsize=12, y=0.98)
+
+    for ax in axes.flat:
+        ax.set_facecolor('#16213e')
+        ax.tick_params(colors='white')
+        for spine in ax.spines.values():
+            spine.set_edgecolor('#334155')
+
+    ax_traj_a, ax_traj_b = axes[0, 0], axes[0, 1]
+    ax_alt_a,  ax_alt_b  = axes[1, 0], axes[1, 1]
+
+    trail_len = 40
+    lim = 2.5
+
+    for ax, title in [(ax_traj_a, 'No intervention'), (ax_traj_b, 'Emergency hover')]:
+        ax.set_xlim(-lim, lim); ax.set_ylim(-lim, lim)
+        ax.set_xlabel('x [m]', color='white'); ax.set_ylabel('y [m]', color='white')
+        ax.set_title(title, color='white', fontsize=10)
+        ax.set_aspect('equal')
+
+    trail_a, = ax_traj_a.plot([], [], 'w-', lw=1, alpha=0.5)
+    dot_a,   = ax_traj_a.plot([], [], 'o', ms=10, color='cyan')
+    status_a  = ax_traj_a.text(0.05, 0.92, '', transform=ax_traj_a.transAxes,
+                                fontsize=9, color='#4ade80')
+
+    trail_b, = ax_traj_b.plot([], [], 'w-', lw=1, alpha=0.5)
+    dot_b,   = ax_traj_b.plot([], [], 'o', ms=10, color='cyan')
+    status_b  = ax_traj_b.text(0.05, 0.92, '', transform=ax_traj_b.transAxes,
+                                fontsize=9, color='#4ade80')
+
+    # Altitude panels
+    for ax, title in [(ax_alt_a, 'Altitude — no intervention'),
+                      (ax_alt_b, 'Altitude — emergency hover')]:
+        ax.set_xlim(0, t_max + 0.2)
+        ax.set_ylim(-0.3, 2.5)
+        ax.set_xlabel('Time [s]', color='white')
+        ax.set_ylabel('z [m]', color='white')
+        ax.set_title(title, color='white', fontsize=10)
+        ax.axvline(fault_t, color='red', ls='--', lw=1.2, alpha=0.7)
+        ax.axhline(0, color='#334155', lw=1)
+        ax.grid(True, alpha=0.15, color='#334155')
+
+    ax_alt_b.axvline(intervention_t, color='darkorange', ls='-', lw=1.5, alpha=0.7)
+
+    alt_line_a, = ax_alt_a.plot([], [], color='steelblue', lw=1.5)
+    alt_line_b, = ax_alt_b.plot([], [], color='#f97316', lw=1.5)
+    prob_line,  = ax_alt_b.plot([], [], color='#a855f7', lw=1.2, ls=':')
+    ax_alt_b.axhline(0.5, color='#a855f7', ls=':', lw=0.5, alpha=0.4)
+
+    time_text = ax_traj_a.text(0.95, 0.05, '', transform=ax_traj_a.transAxes,
+                                color='white', fontsize=9, ha='right')
+
+    def update(frame):
+        i = frame
+        t = t_sub_a[i]
+
+        # Sim A trail
+        s = max(0, i - trail_len)
+        trail_a.set_data(pos_sub_a[s:i, 0], pos_sub_a[s:i, 1])
+        dot_a.set_data([pos_sub_a[i, 0]], [pos_sub_a[i, 1]])
+        dot_a.set_color('#ef4444' if t >= fault_t else 'cyan')
+
+        if t < fault_t:
+            status_a.set_text('Normal'); status_a.set_color('#4ade80')
+        elif t >= times_a[-1] - 0.02 * step:
+            status_a.set_text('CRASH ✗'); status_a.set_color('#ef4444')
+        else:
+            status_a.set_text('FAULT'); status_a.set_color('#ef4444')
+
+        # Sim B trail
+        trail_b.set_data(pos_sub_b[s:i, 0], pos_sub_b[s:i, 1])
+        dot_b.set_data([pos_sub_b[i, 0]], [pos_sub_b[i, 1]])
+        dot_b.set_color('#f97316' if t >= intervention_t else
+                        ('#ef4444' if t >= fault_t else 'cyan'))
+
+        if t < fault_t:
+            status_b.set_text('Normal'); status_b.set_color('#4ade80')
+        elif t >= intervention_t:
+            z = pos_sub_b[i, 2]
+            status_b.set_text(f'EMERGENCY HOVER  z={z:.2f}m')
+            status_b.set_color('#f97316')
+        else:
+            status_b.set_text('FAULT'); status_b.set_color('#ef4444')
+
+        # Altitude lines
+        alt_line_a.set_data(t_sub_a[:i], pos_sub_a[:i, 2])
+        alt_line_b.set_data(t_sub_b[:i], pos_sub_b[:i, 2])
+
+        # Probability curve (scaled to z axis for visual comparison)
+        prob_line.set_data(t_sub_a[:i], prob_sub_a[:i] * 2.5)
+
+        time_text.set_text(f't = {t:.2f}s')
+
+        return (trail_a, dot_a, status_a, trail_b, dot_b, status_b,
+                alt_line_a, alt_line_b, prob_line, time_text)
+
+    ani = FuncAnimation(fig, update, frames=n_frames, interval=50, blit=True)
+    writer = PillowWriter(fps=20)
+    ani.save('results/animation_comparison.gif', writer=writer)
+    print('Saved results/animation_comparison.gif')
+    plt.close()
+
+
 if __name__ == '__main__':
     fig_roc()
     fig_demo()
     fig_summary()
     print('\nGenerating GIF...')
     make_gif()
+    if Path('results/demo_closedloop.npz').exists():
+        print('Generating comparison GIF...')
+        make_comparison_gif()
     print('All figures saved.')

@@ -1,14 +1,17 @@
 """
 Demo: TabPFN crash-imminent prediction driving emergency hover.
 
-Runs one fault simulation, extracts all telemetry windows, then runs
-TabPFN in batch to compute crash probability at each time step.
-Identifies the first step where P(crash) > THRESHOLD as the simulated
-intervention point, plots the trajectory and probability curve.
+Runs two simulations:
+  Sim A — fault with no intervention: drone crashes
+  Sim B — fault with TabPFN-triggered emergency hover: drone survives longer
+
+TabPFN runs once in batch on Sim A telemetry; intervention_t from that
+batch inference is then applied in Sim B as an actual control switch.
 
 Saves:
-  results/demo_trajectory.npz   -- time, position, tabpfn_proba, intervention_t
-  results/demo_trajectory.png   -- 3-panel figure
+  results/demo_trajectory.npz   -- Sim A: time, position, tabpfn_proba, intervention_t
+  results/demo_closedloop.npz   -- both trajectories for comparison GIF
+  results/demo_trajectory.png   -- 3-panel figure (Sim A)
 """
 
 import os
@@ -35,7 +38,9 @@ Path('results').mkdir(exist_ok=True)
 THRESHOLD = 0.70
 T_FAULT = 4.0
 ROTOR_IDX = 0
-T_END = 8.0
+T_END = 20.0
+DEMO_HEIGHT = 4.0
+FAULT_FACTOR = 0.7  # partial fault: rotor runs at 70% of commanded speed
 DT = 0.02   # match training timestep (T_STEP=0.02 in 01_collect_data.py)
 WINDOW_K = 5
 SUBSAMPLE = 15
@@ -51,7 +56,39 @@ class FaultController:
         cmd = self.base.update(t, state, flat_output)
         if t >= self.t_fault:
             speeds = cmd['cmd_motor_speeds'].copy()
-            speeds[self.rotor_idx] = 0.0
+            speeds[self.rotor_idx] *= FAULT_FACTOR  # partial fault
+            cmd = dict(cmd)
+            cmd['cmd_motor_speeds'] = speeds
+        return cmd
+
+
+class EmergencyHoverController:
+    """FaultController that also freezes the setpoint to a hover position after intervention_t.
+
+    With a partial fault (FAULT_FACTOR rotor capacity), SE3Control can compensate
+    for hover but cannot sustain aggressive Lissajous tracking. Switching to hover
+    setpoint allows a stable controlled descent instead of a crash from aggressive tracking.
+    """
+    def __init__(self, base, t_fault, rotor_idx, intervention_t, hover_pos):
+        self.base = base
+        self.t_fault = t_fault
+        self.rotor_idx = rotor_idx
+        self.intervention_t = intervention_t
+        self.hover_pos = hover_pos
+
+    def update(self, t, state, flat_output):
+        if t >= self.intervention_t:
+            flat = {
+                'x': self.hover_pos, 'x_dot': np.zeros(3),
+                'x_ddot': np.zeros(3), 'x_dddot': np.zeros(3),
+                'x_ddddot': np.zeros(3), 'yaw': 0, 'yaw_dot': 0, 'yaw_ddot': 0,
+            }
+        else:
+            flat = flat_output
+        cmd = self.base.update(t, state, flat)
+        if t >= self.t_fault:
+            speeds = cmd['cmd_motor_speeds'].copy()
+            speeds[self.rotor_idx] *= FAULT_FACTOR  # partial fault
             cmd = dict(cmd)
             cmd['cmd_motor_speeds'] = speeds
         return cmd
@@ -79,7 +116,7 @@ def run_simulation():
     """Run fault simulation, return all states, times, and commanded motor speeds."""
     traj = TwoDLissajous(
         A=1.5, B=1.5, a=1.0, b=2.0,
-        delta=0, x_offset=0, y_offset=0, height=1.5,
+        delta=0, x_offset=0, y_offset=0, height=DEMO_HEIGHT,
         yaw_bool=False
     )
     base_ctrl = SE3Control(quad_params)
@@ -87,7 +124,7 @@ def run_simulation():
     quad = Multirotor(quad_params)
 
     state = {
-        'x': np.array([0.0, 0.0, 1.5]),
+        'x': np.array([0.0, 0.0, DEMO_HEIGHT]),
         'v': np.zeros(3),
         'q': np.array([0.0, 0.0, 0.0, 1.0]),
         'w': np.zeros(3),
@@ -112,6 +149,48 @@ def run_simulation():
         # Stop if crashed
         if state['x'][2] < -0.1:
             print(f"  Crash at t={t:.2f}s (z={state['x'][2]:.2f})")
+            break
+
+    return np.array(times), states, cmd_speeds
+
+
+def run_simulation_intervention(intervention_t, hover_pos):
+    """Re-run fault simulation with emergency hover triggered at intervention_t."""
+    traj = TwoDLissajous(
+        A=1.5, B=1.5, a=1.0, b=2.0,
+        delta=0, x_offset=0, y_offset=0, height=DEMO_HEIGHT,
+        yaw_bool=False
+    )
+    base_ctrl = SE3Control(quad_params)
+    ctrl = EmergencyHoverController(base_ctrl, T_FAULT, ROTOR_IDX,
+                                    intervention_t, hover_pos)
+    quad = Multirotor(quad_params)
+
+    state = {
+        'x': np.array([0.0, 0.0, DEMO_HEIGHT]),
+        'v': np.zeros(3),
+        'q': np.array([0.0, 0.0, 0.0, 1.0]),
+        'w': np.zeros(3),
+        'wind': np.zeros(3),
+        'rotor_speeds': np.array([1788.5, 1788.5, 1788.5, 1788.5]),
+    }
+
+    n_steps = int(T_END / DT)
+    states = []
+    times = []
+    cmd_speeds = []
+
+    for i in range(n_steps):
+        t = i * DT
+        flat = traj.update(t)
+        cmd = ctrl.update(t, state, flat)
+        cmd_speeds.append(cmd['cmd_motor_speeds'].copy())
+        state = quad.step(state, cmd, DT)
+        states.append({k: v.copy() for k, v in state.items()})
+        times.append(t)
+
+        if state['x'][2] < -0.1:
+            print(f"  [Sim B] Crash at t={t:.2f}s (z={state['x'][2]:.2f})")
             break
 
     return np.array(times), states, cmd_speeds
@@ -251,6 +330,26 @@ def main():
              fault_t=np.array([T_FAULT]))
 
     plot_demo(times, positions, probas, intervention_t)
+
+    # Run counterfactual: second simulation with actual emergency hover
+    if intervention_t is not None:
+        hover_pos = positions[int(intervention_t / DT)].copy()
+        print(f"\nRunning counterfactual simulation (emergency hover at t={intervention_t:.2f}s)...")
+        times_b, states_b, cmds_b = run_simulation_intervention(intervention_t, hover_pos)
+        positions_b = np.array([s['x'] for s in states_b])
+        crash_a = times[-1]
+        crash_b = times_b[-1]
+        print(f"  Sim A (no intervention): last step t={crash_a:.2f}s")
+        print(f"  Sim B (emergency hover):  last step t={crash_b:.2f}s")
+        print(f"  Survival gain: {crash_b - crash_a:.2f}s")
+
+        np.savez('results/demo_closedloop.npz',
+                 times_a=times, positions_a=positions, probas=probas,
+                 times_b=times_b, positions_b=positions_b,
+                 intervention_t=np.array([intervention_t]),
+                 fault_t=np.array([T_FAULT]))
+        print("Saved results/demo_closedloop.npz")
+
     print("Done.")
 
 
