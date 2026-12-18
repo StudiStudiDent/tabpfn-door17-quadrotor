@@ -48,7 +48,7 @@ data/telemetry_windows.csv   (4695 × 17: 15 features + crash_imminent + sim_id)
 
 ## Methods
 
-Three classifiers, 5-fold group cross-validation (GroupKFold on sim_id — windows from the same simulation stay in the same fold):
+Three classifiers, 5-fold group cross-validation (GroupKFold on sim_id; windows from the same simulation stay in the same fold):
 
 | Model | Configuration |
 |---|---|
@@ -79,13 +79,15 @@ XGBoost needed manual `scale_pos_weight` tuning to handle the class imbalance. T
 
 ## Demo
 
-The demo runs two simulations with a partial rotor fault (70% capacity) to show the physical effect of early detection.
+The demo runs two simulations with a partial rotor fault (70% capacity) to show what early detection changes physically.
 
-> **Training vs. demo fault:** training data uses complete rotor failure (0% capacity). The demo uses 70% degradation — a partial fault where SE3Control can compensate for hover but not for aggressive Lissajous tracking. This is the scenario where early detection physically changes the outcome. TabPFN, trained only on full-failure data, still detects the 70% degradation within 1.4 s (a single observation, not a robustness claim).
+> **Training vs. demo fault:** training data uses complete rotor failure (0% capacity). The demo uses 70% degradation, a partial fault where SE3Control can compensate for hover but not for aggressive Lissajous tracking. TabPFN, trained only on full-failure data, still detects the 70% degradation within 1.4 s (a single observation, not a robustness claim).
 
-**Sim A (no intervention):** the drone tracks the Lissajous trajectory with one degraded rotor. Aggressive lateral manoeuvres compound the torque imbalance until the drone crashes at t = 10.06 s. TabPFN's probability crosses 0.70 at t = 5.40 s — 1.4 s after fault onset — but no action is taken.
+**Sim A (no intervention):** the drone tracks the Lissajous trajectory with one degraded rotor. Aggressive lateral manoeuvres compound the torque imbalance; the drone crashes at t = 10.06 s. TabPFN's probability crosses 0.70 at t = 5.40 s (1.4 s after fault onset), but no action is taken.
 
-**Sim B (counterfactual):** the same fault, with TabPFN's detection triggering a switch to an emergency hover setpoint at t = 5.40 s. The survival gain comes from the setpoint switch, not from TabPFN directly: with only vertical thrust demanded, SE3Control can compensate for the asymmetric rotor and the drone descends slowly until t = 15.38 s. TabPFN's role is triggering that switch 1.4 s after fault onset — a **5.3-second gain** vs. no detection.
+**Sim B (counterfactual):** the same fault, with TabPFN triggering a switch to emergency hover at t = 5.40 s. The survival gain comes from the setpoint switch: with only vertical thrust demanded, SE3Control compensates for the asymmetric rotor and the drone descends slowly until t = 15.38 s, 5.3 s longer than Sim A. TabPFN's role is triggering that switch 1.4 s after fault onset.
+
+**Sim C (timer baseline):** a fixed timer fires the same hover switch at the same t = 5.40 s — identical trigger time, no TabPFN. The trajectory matches Sim B exactly (Sim C = Sim B). This confirms that the survival gain comes entirely from switching setpoints at that moment. TabPFN's value is autonomously identifying *when* to switch from telemetry data, replacing foreknowledge of the fault timing.
 
 `results/animation_comparison.gif` shows both trajectories side by side with altitude profiles.
 
@@ -97,8 +99,6 @@ A single-fault trace with the probability curve over time is in `results/fig_dem
 ---
 
 ## Why this setup
-
-TabPFN fits the problem in a few concrete ways:
 
 **Scale.** 530 positive examples is a small dataset. TabPFN is designed for this range; XGBoost needed class weighting and still trailed by 2.6 AUC points.
 
@@ -114,11 +114,11 @@ Standard TabPFN v2 on CPU takes about 150 s to train on 4,695 samples. Real-time
 
 All data is from RotorPy simulation. Real-world transfer would need validation against hardware flight logs, where sensor noise and motor nonlinearities look different.
 
-The classifier was trained only on complete rotor failure (0% capacity). The demo uses 70% partial degradation — TabPFN detected it, but this is one observation, not a validated generalization. Gradual bearing wear or intermediate degradation levels would need new training data and possibly different features.
+The classifier was trained only on complete rotor failure (0% capacity). The demo uses 70% partial degradation; TabPFN detected it, but this is one observation, not a validated generalization. Gradual bearing wear or intermediate degradation levels would need new training data and possibly different features.
 
-The `motor_var` feature (variance of commanded motor speeds) encodes fault-active state more than crash-dynamics: at full kill it jumps ~8× at fault onset. In the demo with 70% degradation the scale is different — the model still detects the fault, but primarily from the velocity and angular velocity patterns, not from the same motor variance distribution it trained on. The AUC numbers reflect the full-failure regime; partial-fault generalization is not separately validated.
+The `motor_var` feature (variance of commanded motor speeds) encodes fault-active state more than crash-dynamics: at full kill it jumps ~8× at fault onset. With 70% degradation the scale is different; the model still detects the fault, but primarily from velocity and angular velocity patterns, not from the motor variance distribution it trained on. The AUC numbers reflect the full-failure regime; partial-fault generalization is not separately validated.
 
-The F1 scores in the results table were computed at the default 0.5 threshold (existing saved run). With 11.3% positive rate, 0.5 is well above the optimal operating point, which explains the low SVM F1 (0.089). AUC and average precision are the informative metrics here. The code now computes F1 at the fold-optimal threshold; re-running `02_train_evaluate.py` will produce updated values.
+The F1 scores in the results table are computed at the default 0.5 threshold. With 11.3% positive rate, 0.5 is well above the optimal operating point, which explains the low SVM F1 (0.089). AUC and average precision are the informative metrics here; F1 requires threshold selection.
 
 ---
 
