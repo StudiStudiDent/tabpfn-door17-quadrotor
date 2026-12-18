@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+data/
+results/metrics.json
+results/roc_curves.npz
+results/demo_trajectory.npz
+results/demo_trajectory.png
+*.json
+!requirements.txt
+api_keys.local
+.DS_Store
+*.egg-info/
+talk.html
+TALKTRACK.md
