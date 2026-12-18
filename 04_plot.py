@@ -102,7 +102,7 @@ def fig_demo():
     ax3d.set_xlabel('x [m]'); ax3d.set_ylabel('y [m]'); ax3d.set_zlabel('z [m]')
     ax3d.set_title('Drone Trajectory (3D)')
     ax3d.legend(fontsize=8, loc='upper right')
-    ax3d.set_zlim(0, 2.5)
+    ax3d.set_zlim(0, positions[:, 2].max() + 0.5)
 
     # Altitude
     ax = fig.add_subplot(gs[0, 1])
@@ -114,7 +114,7 @@ def fig_demo():
     ax.set_ylabel('Altitude z [m]')
     ax.set_title('Altitude over time')
     ax.legend(fontsize=8)
-    ax.set_ylim(-0.2, 2.5)
+    ax.set_ylim(-0.2, positions[:, 2].max() + 0.5)
     ax.grid(True, alpha=0.2)
 
     # XY position
@@ -286,6 +286,11 @@ def make_comparison_gif():
     t_max = max(times_a[-1], times_b[-1])
     step = 5  # subsample
 
+    # Compute dynamic y-limit from actual flight data
+    z_max = max(positions_a[:, 2].max(), positions_b[:, 2].max())
+    alt_ylim = (-0.3, z_max + 0.5)
+    PROB_SCALE = z_max  # maps P∈[0,1] to [0, z_max] on altitude axis
+
     t_sub_a = times_a[::step]
     pos_sub_a = positions_a[::step]
     prob_sub_a = probas[::step]
@@ -342,7 +347,7 @@ def make_comparison_gif():
     for ax, title in [(ax_alt_a, 'Altitude — no intervention'),
                       (ax_alt_b, 'Altitude — emergency hover')]:
         ax.set_xlim(0, t_max + 0.2)
-        ax.set_ylim(-0.3, 2.5)
+        ax.set_ylim(*alt_ylim)
         ax.set_xlabel('Time [s]', color='white')
         ax.set_ylabel('z [m]', color='white')
         ax.set_title(title, color='white', fontsize=10)
@@ -355,7 +360,7 @@ def make_comparison_gif():
     alt_line_a, = ax_alt_a.plot([], [], color='steelblue', lw=1.5)
     alt_line_b, = ax_alt_b.plot([], [], color='#f97316', lw=1.5)
     prob_line,  = ax_alt_b.plot([], [], color='#a855f7', lw=1.2, ls=':')
-    ax_alt_b.axhline(0.5, color='#a855f7', ls=':', lw=0.5, alpha=0.4)
+    ax_alt_b.axhline(0.70 * PROB_SCALE, color='#a855f7', ls=':', lw=0.5, alpha=0.4)
 
     time_text = ax_traj_a.text(0.95, 0.05, '', transform=ax_traj_a.transAxes,
                                 color='white', fontsize=9, ha='right')
@@ -397,7 +402,7 @@ def make_comparison_gif():
         alt_line_b.set_data(t_sub_b[:i], pos_sub_b[:i, 2])
 
         # Probability curve (scaled to z axis for visual comparison)
-        prob_line.set_data(t_sub_a[:i], prob_sub_a[:i] * 2.5)
+        prob_line.set_data(t_sub_a[:i], prob_sub_a[:i] * PROB_SCALE)
 
         time_text.set_text(f't = {t:.2f}s')
 

@@ -226,9 +226,11 @@ def compute_probabilities(clf, states, cmd_speeds, pos_start):
     for idx, proba in zip(step_indices, probas_at_steps):
         probas[idx] = proba
     # Forward-fill between subsample points
+    # Use sampled index set to distinguish "not sampled" from genuine P=0.0
+    sampled_set = set(step_indices)
     last = 0.0
     for i in range(len(probas)):
-        if probas[i] > 0:
+        if i in sampled_set:
             last = probas[i]
         else:
             probas[i] = last
@@ -248,7 +250,7 @@ def plot_demo(times, positions, probas, intervention_t):
                    label=f'Emergency hover triggered (t={intervention_t:.2f}s)')
     ax.set_ylabel('z [m]')
     ax.legend(fontsize=8)
-    ax.set_ylim(-0.2, 2.5)
+    ax.set_ylim(-0.2, positions[:, 2].max() + 0.5)
     ax.grid(True, alpha=0.3)
 
     ax = axes[1]
