@@ -118,7 +118,7 @@ The classifier was trained only on complete rotor failure (0% capacity). The dem
 
 The `motor_var` feature (variance of commanded motor speeds) encodes fault-active state more than crash-dynamics: at full kill it jumps ~8× at fault onset. In the demo with 70% degradation the scale is different — the model still detects the fault, but primarily from the velocity and angular velocity patterns, not from the same motor variance distribution it trained on. The AUC numbers reflect the full-failure regime; partial-fault generalization is not separately validated.
 
-The F1 scores in the results table are computed at the default 0.5 threshold. With 11.3% positive rate, 0.5 is well above the optimal operating point, which explains the low SVM F1 (0.089). AUC and average precision are the informative metrics here; F1 requires threshold selection.
+The F1 scores in the results table were computed at the default 0.5 threshold (existing saved run). With 11.3% positive rate, 0.5 is well above the optimal operating point, which explains the low SVM F1 (0.089). AUC and average precision are the informative metrics here. The code now computes F1 at the fold-optimal threshold; re-running `02_train_evaluate.py` will produce updated values.
 
 ---
 

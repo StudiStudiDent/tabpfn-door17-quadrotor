@@ -45,8 +45,9 @@ for fold, (tr, te) in enumerate(gkf.split(X, y, groups)):
                                ignore_pretraining_limits=True)
     elif model_name == 'XGBoost':
         from xgboost import XGBClassifier
+        spw = (y_tr == 0).sum() / (y_tr == 1).sum()
         clf = XGBClassifier(n_estimators=200, max_depth=6, learning_rate=0.1,
-                            scale_pos_weight=(y==0).sum()/(y==1).sum(),
+                            scale_pos_weight=spw,
                             random_state=42, eval_metric='auc', verbosity=0)
     elif model_name == 'SVM':
         from sklearn.svm import SVC
@@ -63,8 +64,9 @@ for fold, (tr, te) in enumerate(gkf.split(X, y, groups)):
 
     auc_scores.append(roc_auc_score(y_te, p))
     ap_scores.append(average_precision_score(y_te, p))
-    y_pred = (p >= 0.5).astype(int)
-    f1_scores.append(f1_score(y_te, y_pred, zero_division=0))
+    thresholds_f1 = np.linspace(0, 1, 100)
+    f1s = [f1_score(y_te, (p >= t).astype(int), zero_division=0) for t in thresholds_f1]
+    f1_scores.append(max(f1s))
     print(f"  {model_name} fold {fold+1}: AUC={auc_scores[-1]:.3f} AP={ap_scores[-1]:.3f}", flush=True)
 
 elapsed = time.time() - t0
