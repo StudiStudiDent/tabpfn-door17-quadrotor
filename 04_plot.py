@@ -272,22 +272,30 @@ def make_gif():
 
 
 def make_comparison_gif():
-    """Side-by-side comparison: Sim A (crash) vs Sim B (emergency hover)."""
+    """Side-by-side comparison: Sim A (crash) vs Sim B (TabPFN hover) vs Sim C (timer baseline)."""
     data = np.load('results/demo_closedloop.npz', allow_pickle=True)
     times_a = data['times_a']
     positions_a = data['positions_a']
     probas = data['probas']
     times_b = data['times_b']
     positions_b = data['positions_b']
+    times_c = data['times_c'] if 'times_c' in data else None
+    positions_c = data['positions_c'] if 'positions_c' in data else None
     intervention_t = float(data['intervention_t'][0])
     fault_t = float(data['fault_t'][0])
 
     # Pad shorter trajectory to match length for synchronized animation
-    t_max = max(times_a[-1], times_b[-1])
+    t_max_list = [times_a[-1], times_b[-1]]
+    if times_c is not None:
+        t_max_list.append(times_c[-1])
+    t_max = max(t_max_list)
     step = 5  # subsample
 
     # Compute dynamic y-limit from actual flight data
-    z_max = max(positions_a[:, 2].max(), positions_b[:, 2].max())
+    pos_list = [positions_a, positions_b]
+    if positions_c is not None:
+        pos_list.append(positions_c)
+    z_max = max(p[:, 2].max() for p in pos_list)
     alt_ylim = (-0.3, z_max + 0.5)
     PROB_SCALE = z_max  # maps P∈[0,1] to [0, z_max] on altitude axis
 
@@ -298,7 +306,12 @@ def make_comparison_gif():
     t_sub_b = times_b[::step]
     pos_sub_b = positions_b[::step]
 
+    t_sub_c = times_c[::step] if times_c is not None else None
+    pos_sub_c = positions_c[::step] if positions_c is not None else None
+
     n_frames = max(len(t_sub_a), len(t_sub_b))
+    if t_sub_c is not None:
+        n_frames = max(n_frames, len(t_sub_c))
     # Pad with last position
     if len(t_sub_a) < n_frames:
         pad = n_frames - len(t_sub_a)
@@ -309,6 +322,10 @@ def make_comparison_gif():
         pad = n_frames - len(t_sub_b)
         t_sub_b = np.concatenate([t_sub_b, np.full(pad, t_sub_b[-1])])
         pos_sub_b = np.concatenate([pos_sub_b, np.tile(pos_sub_b[-1], (pad, 1))])
+    if t_sub_c is not None and len(t_sub_c) < n_frames:
+        pad = n_frames - len(t_sub_c)
+        t_sub_c = np.concatenate([t_sub_c, np.full(pad, t_sub_c[-1])])
+        pos_sub_c = np.concatenate([pos_sub_c, np.tile(pos_sub_c[-1], (pad, 1))])
 
     fig, axes = plt.subplots(2, 2, figsize=(12, 8))
     fig.patch.set_facecolor('#1a1a2e')
@@ -358,9 +375,13 @@ def make_comparison_gif():
     ax_alt_b.axvline(intervention_t, color='darkorange', ls='-', lw=1.5, alpha=0.7)
 
     alt_line_a, = ax_alt_a.plot([], [], color='steelblue', lw=1.5)
-    alt_line_b, = ax_alt_b.plot([], [], color='#f97316', lw=1.5)
+    alt_line_b, = ax_alt_b.plot([], [], color='#f97316', lw=1.5, label='TabPFN trigger')
+    alt_line_c, = ax_alt_b.plot([], [], color='#22d3ee', lw=1.2, ls='--',
+                                 label='Timer baseline (same t, no TabPFN)')
     prob_line,  = ax_alt_b.plot([], [], color='#a855f7', lw=1.2, ls=':')
     ax_alt_b.axhline(0.70 * PROB_SCALE, color='#a855f7', ls=':', lw=0.5, alpha=0.4)
+    ax_alt_b.legend(fontsize=7, loc='upper right', labelcolor='white',
+                    facecolor='#1a1a2e', edgecolor='#334155')
 
     time_text = ax_traj_a.text(0.95, 0.05, '', transform=ax_traj_a.transAxes,
                                 color='white', fontsize=9, ha='right')
@@ -400,6 +421,8 @@ def make_comparison_gif():
         # Altitude lines
         alt_line_a.set_data(t_sub_a[:i], pos_sub_a[:i, 2])
         alt_line_b.set_data(t_sub_b[:i], pos_sub_b[:i, 2])
+        if t_sub_c is not None:
+            alt_line_c.set_data(t_sub_c[:i], pos_sub_c[:i, 2])
 
         # Probability curve (scaled to z axis for visual comparison)
         prob_line.set_data(t_sub_a[:i], prob_sub_a[:i] * PROB_SCALE)
@@ -407,7 +430,7 @@ def make_comparison_gif():
         time_text.set_text(f't = {t:.2f}s')
 
         return (trail_a, dot_a, status_a, trail_b, dot_b, status_b,
-                alt_line_a, alt_line_b, prob_line, time_text)
+                alt_line_a, alt_line_b, alt_line_c, prob_line, time_text)
 
     ani = FuncAnimation(fig, update, frames=n_frames, interval=50, blit=True)
     writer = PillowWriter(fps=20)

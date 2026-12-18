@@ -345,9 +345,19 @@ def main():
         print(f"  Sim B (emergency hover):  last step t={crash_b:.2f}s")
         print(f"  Survival gain: {crash_b - crash_a:.2f}s")
 
+        # Sim C: timer at same t as TabPFN detection, no data-driven trigger
+        print(f"\nRunning timer baseline (Sim C: fixed timer at t={intervention_t:.2f}s, no TabPFN)...")
+        times_c, states_c, _ = run_simulation_intervention(intervention_t, hover_pos)
+        positions_c = np.array([s['x'] for s in states_c])
+        print(f"  Sim C (timer baseline):   last step t={times_c[-1]:.2f}s")
+        if abs(times_c[-1] - crash_b) < 0.05:
+            print("  → Sim C ≈ Sim B: survival gain comes from the setpoint switch at that moment.")
+            print("    TabPFN's value is autonomously identifying when to switch, not the switch itself.")
+
         np.savez('results/demo_closedloop.npz',
                  times_a=times, positions_a=positions, probas=probas,
                  times_b=times_b, positions_b=positions_b,
+                 times_c=times_c, positions_c=positions_c,
                  intervention_t=np.array([intervention_t]),
                  fault_t=np.array([T_FAULT]))
         print("Saved results/demo_closedloop.npz")
